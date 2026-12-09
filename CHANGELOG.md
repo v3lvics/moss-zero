@@ -1,0 +1,13 @@
+# Moss Zero changelog
+
+## 0.2.0 - 2026-12-09
+
+- Check the GitHub stable channel at interactive startup and ask before installing a newer version.
+- Add version, changelog, and on-demand update commands.
+- Refresh the startup banner and group release commands in help.
+
+## 0.1.0 - Initial release
+
+- Add live Wi-Fi, Bluetooth, USB, and local network discovery with keyboard navigation.
+- Add Epson PJLink discovery and remote controls, with a confirmation before powering off.
+- Add screen privacy masking and the msz launcher.

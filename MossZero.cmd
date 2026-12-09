@@ -1,7 +1,7 @@
 @echo off
 setlocal
-set "MOSS_PROGRAM=%~f0"
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Mta -Command "$source = [IO.File]::ReadAllText($env:MOSS_PROGRAM); $marker = '# MOSS POWERSHELL SOURCE'; . ([ScriptBlock]::Create($source.Substring($source.LastIndexOf($marker))))"
+set "MOSS_BOOTSTRAP=%~f0"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Mta -Command "$env:MOSS_PROGRAM = $env:MOSS_BOOTSTRAP; $root = [IO.Path]::GetDirectoryName($env:MOSS_BOOTSTRAP); $updates = Join-Path $root '.moss-updates'; $pointer = Join-Path $updates 'active'; try { if ([IO.File]::Exists($pointer)) { $commit = [IO.File]::ReadAllText($pointer).Trim(); if ($commit -match '^[0-9a-f]{40}$') { $candidate = Join-Path (Join-Path $updates ('versions/' + $commit)) 'MossZero.cmd'; if ([IO.File]::Exists($candidate)) { $env:MOSS_PROGRAM = $candidate } } } } catch {}; $source = [IO.File]::ReadAllText($env:MOSS_PROGRAM); $marker = '# MOSS POWERSHELL SOURCE'; . ([ScriptBlock]::Create($source.Substring($source.LastIndexOf($marker))))"
 set "moss_status=%errorlevel%"
 if not "%moss_status%"=="0" pause
 exit /b %moss_status%
@@ -14,6 +14,7 @@ $commands = [ordered]@{
         Run = {
             $categories = [ordered]@{
                 Console = 'help','status','time','echo','privacy','clear','exit'
+                'Release and updates' = 'version','changelog','update'
                 'Wireless and network' = 'wifi','bt','net'
                 'Projector' = 'epson'
                 'Hardware and discovery' = 'hardware','usb','sys','scan'
@@ -22,7 +23,7 @@ $commands = [ordered]@{
                 Write-Section $category.Key
                 foreach ($name in $category.Value) {
                     $command = $commands[$name]
-                    Write-Result ('  {0,-14} {1}' -f $command.Usage, $command.Description)
+                    Write-Result ('  {0,-18} {1}' -f $command.Usage, $command.Description)
                 }
             }
         }
@@ -220,17 +221,20 @@ function Invoke-Module($module, $line) {
 
 $ErrorActionPreference = 'Stop'
 $moduleFolder = Join-Path ([IO.Path]::GetDirectoryName($env:MOSS_PROGRAM)) 'modules'
-foreach ($file in 'Network.ps1', 'Bluetooth.ps1', 'Hardware.ps1', 'Epson.ps1', 'Live.ps1') {
+foreach ($file in 'Network.ps1', 'Bluetooth.ps1', 'Hardware.ps1', 'Epson.ps1', 'Live.ps1', 'Update.ps1') {
     . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $moduleFolder $file))))
 }
 
+Initialize-MossPrivacy
 Write-Host ''
-Write-Host '  M O S S   Z E R O' -ForegroundColor Green
-Write-Host '  Windows multitool' -ForegroundColor DarkGreen
-Write-Host '  Type help to see the commands.' -ForegroundColor Green
+Write-Host '  +-----------------------------------------+' -ForegroundColor DarkGreen
+Write-Host '  |   M O S S   Z E R O                     |' -ForegroundColor Green
+Write-Host ('  |   Windows multitool  |  v{0,-16}|' -f $script:mossVersion) -ForegroundColor Cyan
+Write-Host '  +-----------------------------------------+' -ForegroundColor DarkGreen
+Write-Host '  help  /  scan all  /  changelog' -ForegroundColor Green
+if (Test-InteractiveMoss) { Invoke-MossUpdate -Startup }
 Write-Host ''
 
-Initialize-MossPrivacy
 $script:running = $true
 while ($script:running) {
     Write-Host 'mosszero> ' -ForegroundColor Green -NoNewline
