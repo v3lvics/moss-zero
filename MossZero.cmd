@@ -223,7 +223,7 @@ function Invoke-Module($module, $line) {
 
 $ErrorActionPreference = 'Stop'
 $moduleFolder = Join-Path ([IO.Path]::GetDirectoryName($env:MOSS_PROGRAM)) 'modules'
-foreach ($file in 'Network.ps1', 'Bluetooth.ps1', 'Hardware.ps1', 'Transport.ps1', 'Epson.ps1', 'Live.ps1', 'Devices.ps1', 'Security.ps1', 'Update.ps1') {
+foreach ($file in 'Network.ps1', 'Bluetooth.ps1', 'Hardware.ps1', 'Transport.ps1', 'Epson.ps1', 'EpsonWireless.ps1', 'EpsonDiagnose.ps1', 'Live.ps1', 'Devices.ps1', 'Security.ps1', 'Update.ps1') {
     . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $moduleFolder $file))))
 }
 
@@ -234,7 +234,6 @@ Write-Host '  |   M O S S   Z E R O                     |' -ForegroundColor Gree
 Write-Host ('  |   Windows multitool  |  v{0,-16}|' -f $script:mossVersion) -ForegroundColor Cyan
 Write-Host '  +-----------------------------------------+' -ForegroundColor DarkGreen
 Write-Host '  help  /  scan all  /  changelog' -ForegroundColor Green
-if (Test-InteractiveMoss) { Invoke-MossUpdate -Startup }
 Write-Host ''
 
 $script:running = $true

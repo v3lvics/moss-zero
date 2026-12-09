@@ -9,7 +9,7 @@ function Get-PjAuthPrefix($greeting, [Security.SecureString]$password) {
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($password)
     try {
         $secret = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
-        if ($greeting.StartsWith('PJLINK 1 ')) {
+        if ($greeting.StartsWith('PJLINK 1 ', [StringComparison]::OrdinalIgnoreCase)) {
             $hash = [Security.Cryptography.MD5]::Create()
             $prefix = ''
         }
@@ -40,7 +40,7 @@ function Invoke-PjLink($session, [string[]]$requests, [switch]$Optional, [switch
     $tcp = $null
     try {
         Write-MossProtocolEvent 'PJLink' 'Opening TCP connection'
-        $tcp = Open-MossTcp $session.IP 4352 'PJLink'
+        $tcp = Open-MossTcp $session.IP 4352 'PJLink' $session.LocalAddress
         $stream = $tcp.GetStream()
         $greeting = Read-MossCrFrame $tcp 'PJLink'
         Write-MossProtocolEvent 'PJLink' 'Received greeting'
@@ -109,7 +109,7 @@ function Invoke-EpsonWeb($session, $command) {
                 $reply = [string]::new($buffer, 0, $read).Trim()
             }
             finally { $reader.Dispose() }
-            if ($reply -match '(?im)^\s*ERR\b' -or ($command -notlike '*?' -and $reply -notin '', ':', 'OK')) {
+            if ($reply -match '(?im)^\s*ERR(?:[0-9]+)?\b' -or ($command -notlike '*?' -and $reply -notin '', ':', 'OK')) {
                 throw 'Epson Web API did not accept the command.'
             }
             $reply
@@ -148,6 +148,33 @@ function Get-EpsonCapabilities($session) {
         if ($_.Exception.Message -notlike '*did not accept*') { Write-Result $_.Exception.Message }
     }
 }
+function Read-EpsonWebState($session, [string]$name, [string]$format, [switch]$Optional) {
+    try { $reply = Invoke-EpsonWeb $session "${name}?" }
+    catch {
+        if ($Optional -and $_.Exception.Message -eq 'Epson Web API did not accept the command.') { return }
+        throw
+    }
+    if ($reply -match "^$name=($format)[\s]*:?$") { return $Matches[1] }
+    if (-not $Optional) { throw "Epson Web API returned an invalid $name response. Check that the selected model and endpoint support ESC/VP21." }
+}
+
+function Initialize-EpsonWebRemote($session) {
+    try { $null = Read-EpsonWebState $session 'PWR' '0[0-5]' }
+    catch {
+        if ($_.Exception.Message -notlike '*HTTP 401*') { throw }
+        if ([Console]::IsInputRedirected) { throw 'Enter the Epson Web Control password from an interactive CMD window.' }
+        $session.WebPassword = Read-Host 'Epson Web Control password' -AsSecureString
+        if (-not $session.WebPassword.Length) { throw 'The Epson Web Control password is required.' }
+        $null = Read-EpsonWebState $session 'PWR' '0[0-5]'
+    }
+    $session.Power = $true
+    $session.Mute = [bool](Read-EpsonWebState $session 'MUTE' 'ON|OFF' -Optional)
+    $session.Freeze = [bool](Read-EpsonWebState $session 'FREEZE' 'ON|OFF' -Optional)
+    $session.Volume = [bool](Read-EpsonWebState $session 'VOL' '\d+' -Optional)
+    $session.Authenticated = [bool]$session.WebPassword
+    $session.Model = 'Web API'
+}
+
 function Connect-Epson($argument) {
     $parts = "$argument".Trim() -split '\s+', 2
     $target = $parts[0]
@@ -157,34 +184,34 @@ function Connect-Epson($argument) {
         $target = $entry.IP
     }
     $ip = $null
+    $endpoint = if ($parts.Count -gt 1) { $parts[1] }
+    $webOnly = $endpoint -match '^web\s+'
+    if ($webOnly) { $endpoint = $endpoint -replace '^web\s+', '' }
     if (-not $target -or -not [IPAddress]::TryParse($target, [ref]$ip) -or
-        ($parts.Count -gt 1 -and $parts[1] -notmatch '^https?(?::[0-9]{1,5})?$')) {
-        throw 'Usage: epson connect <ip> [http|https[:port]]'
+        ($endpoint -and $endpoint -notmatch '^https?(?::[0-9]{1,5})?$')) {
+        throw 'Usage: epson connect <ip> [[web] http|https[:port]]'
     }
-    $session = @{ IP = $ip; Password = $null; Power = $false; Mute = $false
-        Inputs = @(); InputClass = '1'; WebUri = $null; WebPassword = $null; Freeze = $false; Volume = $false }
+    $webUri = if ($endpoint) { Get-EpsonWebUri $ip $endpoint }
+    $session = @{ IP = $ip; Password = $null; Power = $false; Mute = $false; WebOnly = $webOnly
+        Inputs = @(); InputClass = '1'; WebUri = $webUri; WebPassword = $null; Freeze = $false; Volume = $false }
     try {
-        $identity = Invoke-PjLink $session '%1INF1 ?', '%1INF2 ?', '%1NAME ?', '%1CLSS ?' -Optional -Prompt
-        if ($identity['%1INF1'] -notmatch '\bEPSON\b') { throw 'PJLink did not identify this projector as Epson.' }
-        $session.Model = $identity['%1INF2']
-        $session.Name = $identity['%1NAME']
-        $session.Class = $identity['%1CLSS']
-        $probe = Invoke-PjLink $session '%1POWR ?', '%1AVMT ?', '%1INST ?' -Optional
-        $session.Power = $probe['%1POWR'] -match '^[0-3]$'
-        $session.Mute = $probe['%1AVMT'] -match '^[123][01]$'
-        $session.Inputs = @($probe['%1INST'] -split '\s+' | Where-Object { $_ -match '^[1-6][1-9]$' })
-        if ($session.Class -eq '2') {
-            $probe = Invoke-PjLink $session '%2INST ?' -Optional
-            $classTwo = @($probe['%2INST'] -split '\s+' | Where-Object { $_ -match '^[1-6][1-9A-Z]$' })
-            if ($classTwo.Count) { $session.Inputs = $classTwo; $session.InputClass = '2' }
-        }
-        if ($parts.Count -gt 1) {
-            $endpoint = $parts[1] -split ':', 2
-            $uri = [UriBuilder]::new($endpoint[0], $ip.ToString())
-            if ($endpoint.Count -eq 2) { $uri.Port = [int]$endpoint[1] }
-            $uri.Path = '/api/v01/control/escvp21'
-            $session.WebUri = $uri.Uri.AbsoluteUri
-            Get-EpsonCapabilities $session
+        if ($webOnly) { Initialize-EpsonWebRemote $session }
+        else {
+            $identity = Invoke-PjLink $session '%1INF1 ?', '%1INF2 ?', '%1NAME ?', '%1CLSS ?' -Optional -Prompt
+            if ($identity['%1INF1'] -notmatch '\bEPSON\b') { throw 'PJLink did not identify this projector as Epson.' }
+            $session.Model = $identity['%1INF2']
+            $session.Name = $identity['%1NAME']
+            $session.Class = $identity['%1CLSS']
+            $probe = Invoke-PjLink $session '%1POWR ?', '%1AVMT ?', '%1INST ?' -Optional
+            $session.Power = $probe['%1POWR'] -match '^[0-3]$'
+            $session.Mute = $probe['%1AVMT'] -match '^[123][01]$'
+            $session.Inputs = @($probe['%1INST'] -split '\s+' | Where-Object { $_ -match '^[1-6][1-9]$' })
+            if ($session.Class -eq '2') {
+                $probe = Invoke-PjLink $session '%2INST ?' -Optional
+                $classTwo = @($probe['%2INST'] -split '\s+' | Where-Object { $_ -match '^[1-6][1-9A-Z]$' })
+                if ($classTwo.Count) { $session.Inputs = $classTwo; $session.InputClass = '2' }
+            }
+            if ($session.WebUri) { Get-EpsonCapabilities $session }
         }
     }
     catch {
@@ -220,11 +247,21 @@ function Show-EpsonInfo {
     $session = Get-EpsonSession
     Write-Result "Epson $($session.Model) at $($session.IP)"
     if ($session.Name) { Write-Result "Name: $($session.Name)" }
-    Write-Result "PJLink class: $($session.Class)"
+    if ($session.WebOnly) { Write-Result 'Control interface: Epson Web API (ESC/VP21)' }
+    else { Write-Result "PJLink class: $($session.Class)" }
     Write-Result "Available controls: $((Get-EpsonControls $session) -join ', ')"
 }
 function Show-EpsonStatus {
     $session = Get-EpsonSession
+    if ($session.WebOnly) {
+        $states = @{ '00' = 'Standby'; '01' = 'On'; '02' = 'Warming'; '03' = 'Cooling'; '04' = 'Standby (04)'; '05' = 'Standby (05)' }
+        $power = Read-EpsonWebState $session 'PWR' '0[0-5]'
+        Write-Result "Power: $($states[$power])"
+        if ($session.Mute) { Write-Result "AV mute: $(Read-EpsonWebState $session 'MUTE' 'ON|OFF')" }
+        if ($session.Freeze) { Write-Result "Freeze: $(Read-EpsonWebState $session 'FREEZE' 'ON|OFF')" }
+        if ($session.Volume) { Write-Result "Volume: $(Read-EpsonWebState $session 'VOL' '\d+')" }
+        return
+    }
     $inputKey = "%$($session.InputClass)INPT"
     $status = Invoke-PjLink $session '%1POWR ?', "$inputKey ?", '%1AVMT ?', '%1ERST ?' -Optional
     $powerStates = @{ '0' = 'Standby'; '1' = 'On'; '2' = 'Cooling'; '3' = 'Warming' }
@@ -251,7 +288,13 @@ function Set-EpsonControl($verb, $argument) {
         Write-Result 'Power off cancelled.'
         return
     }
-    if ($pj.ContainsKey($verb)) { $null = Invoke-PjLink $session $pj[$verb] }
+    if ($pj.ContainsKey($verb)) {
+        if ($session.WebOnly) {
+            $web = @{ on = 'PWR ON'; off = 'PWR OFF'; mute = 'MUTE ON'; unmute = 'MUTE OFF' }
+            $null = Invoke-EpsonWeb $session $web[$verb]
+        }
+        else { $null = Invoke-PjLink $session $pj[$verb] }
+    }
     elseif ($verb -eq 'input') {
         $types = @{ '1' = 'RGB'; '2' = 'Video'; '3' = 'Digital'; '4' = 'Storage'; '5' = 'Network'; '6' = 'Internal' }
         Show-Table @(for ($i = 0; $i -lt $session.Inputs.Count; $i++) {
@@ -365,8 +408,10 @@ function Find-EpsonProjectors {
 }
 
 $epsonCommands = [ordered]@{
+    diagnose = @{ Usage = 'epson diagnose [ip] [web]'; Description = 'Check Wi-Fi, reachability and projector protocols'; Run = { param($argument) Show-EpsonDiagnosis $argument } }
+    wifi = @{ Usage = 'epson wifi [join|restore]'; Description = 'Inspect or switch Wi-Fi using Windows profiles'; Run = { param($argument) Invoke-EpsonWifi $argument } }
     scan = @{ Usage = 'epson scan'; Description = 'Discover Epson and unverified PJLink Class 2 responders'; Run = { Find-EpsonProjectors } }
-    connect = @{ Usage = 'epson connect <ip> [web]'; Description = 'Connect by IP or select a scan result. Optional web: http or https[:port]'; Run = { param($argument) Connect-Epson $argument } }
+    connect = @{ Usage = 'epson connect <ip> [[web] http|https[:port]]'; Description = 'Connect with PJLink or explicitly select Epson Web API with web'; Run = { param($argument) Connect-Epson $argument } }
     info = @{ Usage = 'epson info'; Description = 'Show model and available controls'; Run = { Show-EpsonInfo } }
     status = @{ Usage = 'epson status'; Description = 'Show power, input, mute and operational status'; Run = { Show-EpsonStatus } }
     on = @{ Usage = 'epson on'; Description = 'Power on'; Run = { Set-EpsonControl 'on' } }

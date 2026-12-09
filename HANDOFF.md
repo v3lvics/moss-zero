@@ -7,7 +7,7 @@ This document is the entry point for a maintainer or an AI agent starting withou
 1. Open [v3lvics/moss-zero](https://github.com/v3lvics/moss-zero) and inspect `main` for source and updates.
 2. Read [README.md](README.md), [VERSION](VERSION), [CHANGELOG.md](CHANGELOG.md), [MossZero.cmd](MossZero.cmd), and the module affected by the new request.
 3. Check what the user actually asked for in the new chat. The items under **Open work** are context for future requests.
-4. Work in the GitHub repository. The owner explicitly moved future work to GitHub. Refresh existing v0.2.0 and earlier installations manually with a fresh copy from `main` to migrate to the new update channel.
+4. Work in the GitHub repository. The owner explicitly moved future work to GitHub. Existing v0.2.0 users can install the v0.2.1 bridge from `stable` and restart to switch channels, then update again from `main`.
 5. Use feature branches for work in progress. A version bump published to `main` makes the update available to installations using that channel.
 
 ### Project intent and owner preferences
@@ -18,13 +18,13 @@ This document is the entry point for a maintainer or an AI agent starting withou
 - Use the actual adapters, the actual operating system, and the actual protocol replies. A fixture is useful for tests. Production output must come from real providers.
 - The owner wants discovery to stay live while a result is highlighted or inspected. Enter opens a preview without stopping the scan. Esc stops it.
 - Screen privacy should default to on. Visible identifying fields are masked where handled by the display layer. Local scan traffic uses the PC's normal network stack.
-- Update checks happen at interactive startup. Users can decline an available update, and accepted updates activate on restart.
+- The `update` command starts update checks. Users can decline an available update, and accepted updates activate on restart.
 - Prefer short commands, clear status, and straightforward errors. Preserve the existing dark green and bright green theme. Cyan indicates focus, details headings, or an available update.
 - Network discovery and projector control are for networks and devices the operator is authorized to use. Discovery still has to work with unavailable services, access restrictions, unsupported devices, and empty results.
 
 ## 2. Checkout and run
 
-The Windows target uses built-in Windows PowerShell, not a separately installed PowerShell 7 shell. The launcher starts `powershell.exe` with `-NoLogo -NoProfile -Mta`. Git for Windows is needed for startup update checks. Bluetooth's watcher compiles a small C# source file at runtime against the Windows and .NET Framework metadata already on the machine.
+The Windows target uses built-in Windows PowerShell, not a separately installed PowerShell 7 shell. The launcher starts `powershell.exe` with `-NoLogo -NoProfile -Mta`. Git for Windows is needed for update checks. Bluetooth's watcher compiles a small C# source file at runtime against the Windows and .NET Framework metadata already on the machine.
 
 From a Windows checkout:
 
@@ -42,7 +42,7 @@ A portable noninteractive smoke check from Windows PowerShell is:
     cmd.exe /d /c 'call MossZero.cmd && echo RETURNED-TO-CMD'
 ```
 
-This tests the redirected CMD path. Startup update checks and the arrow-key UI require an interactive console. A test that pipes commands cannot establish that the keyboard or live screen works.
+This tests the redirected CMD path. Installing an update and using the arrow-key UI require an interactive console. A test that pipes commands cannot establish that the keyboard or live screen works.
 
 ## 3. Command inventory
 
@@ -50,7 +50,7 @@ This tests the redirected CMD path. Startup update checks and the arrow-key UI r
 | --- | --- | --- |
 | Console | `help`, `status`, `time`, `echo <text>`, `clear`, `exit` | Case-insensitive command names. `exit` returns to the caller. `echo` prints the text entered. |
 | Screen privacy | `privacy`, `privacy on`, `privacy off` | On by default each launch. `privacy` reports the current state. |
-| Releases | `version`, `changelog`, `update`, `update signin` | Manual check with `update`. Sign-in requires an interactive console and uses Git Credential Manager. |
+| Releases | `version`, `changelog`, `update [version]`, `update signin` | Manual check with `update`. Sign-in requires an interactive console and uses Git Credential Manager. |
 | Wi-Fi | `wifi help`, `wifi scan`, `wifi info`, `wifi adapters` | Show Windows wireless observations, current association, and driver capabilities. |
 | Bluetooth | `bt help`, `bt scan`, `bt list`, `bt info`, `bt inspect [number]` | Live Classic/BLE where supported, paired list, adapter capabilities, and inspection using the last list. |
 | Network | `net help`, `net info`, `net scan`, `net ping <address>` | OS network configuration, authorized IPv4 subnet selection, neighbor discovery, and explicit ICMP connectivity test. |
@@ -75,14 +75,14 @@ Leaving a module verb blank normally shows module help. Interactive menus suppor
 | [modules/Hardware.ps1](modules/Hardware.ps1) | USB device list, CIM system specs and fallback, hardware overview and combined discovery. |
 | [modules/Epson.ps1](modules/Epson.ps1) | PJLink framing and authentication, Epson Web API, session setup, capability-gated remote control, redirected discovery. |
 | [modules/Update.ps1](modules/Update.ps1) | Release channel, Git subprocess, version validation, preview and consent, staging, atomic activation. Registers `version`, `changelog`, and `update`. |
-| [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md) | Runtime version source and release notes. The updater displays the first level-two changelog section for an available version. |
+| [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md) | Runtime version source and release notes. Use `changelog` to read the release notes. |
 | [.gitignore](.gitignore) | Excludes the application's generated `.moss-updates/` directory from Git. |
 
 ### Bootstrap and command dispatch
 
 The batch header sets `MOSS_BOOTSTRAP` to the launcher path. It reads a validated active commit pointer if present and sets `MOSS_PROGRAM` to either the installed payload or the adjacent checkout payload. The PowerShell source begins at the `# MOSS POWERSHELL SOURCE` marker. The loader extracts the payload using the last occurrence of that marker. Be careful when adding an identical marker string below the boundary.
 
-The payload dot-sources the modules from the active program's directory. It creates the command registry, initializes privacy, prints the banner, and checks for updates on a normal interactive startup. It then reads complete lines from `[Console]::ReadLine()`. The first token identifies a command, and the remainder is passed as one string. `Invoke-Module` independently parses the module verb and its remaining argument.
+The payload dot-sources the modules from the active program's directory. It creates the command registry, initializes privacy, and prints the banner. It then reads complete lines from `[Console]::ReadLine()`. The first token identifies a command, and the remainder is passed as one string. `Invoke-Module` independently parses the module verb and its remaining argument.
 
 Add root commands to the registry and the appropriate `help` category. Module actions follow the existing `Usage`, `Description`, and `Run` registration pattern. The process stays in the user’s CMD session. Application command errors are caught and displayed, and exiting attempts to clear any active projector credentials. Keep Windows PowerShell 5.1 compatibility when adding syntax or APIs.
 
@@ -129,7 +129,7 @@ The owner previously reported that an active, physically nearby Epson did not sh
 - `Connect-Epson` checks the manufacturer reported by the authenticated PJLink session. Following a successful connection, it queries model and capabilities and retains the selected session in memory.
 - PJLink control uses CR-terminated frames over TCP 4352. Current code handles the no-password greeting and the documented MD5 and SHA-256 challenge forms. It surfaces password failure and command failure, applies bounded connection/read timeouts, and queries read-only capabilities before offering mutation controls. [PJLink protocol specifications](https://pjlink.jbmia.or.jp/english/data_cl2/PJLink_5-1.pdf)
 - Control maps power, AV mute, status, and input to PJLink. Input selection comes from the device's reported input list. The input class is taken from the device's supported responses.
-- Epson Web API support is an optional additional endpoint on a PJLink-identified Epson. It uses ESC/VP21 over HTTP(S) with Digest credentials as applicable. It probes `FREEZE?` and `VOL?` before exposing these controls. Redirects and use of a proxy are disabled for the projector endpoint. Epson Web Control credentials and PJLink credentials are handled separately.
+- Epson Web API support can supplement a PJLink session or be selected explicitly with `epson connect <ip> web http|https[:port]`. In Web-only mode a valid ESC/VP21 power response is required before a session opens. It uses ESC/VP21 over HTTP(S) with Digest credentials as applicable. It probes `FREEZE?` and `VOL?` before exposing these controls. Redirects and use of a proxy are disabled for the projector endpoint. Epson Web Control credentials and PJLink credentials are handled separately.
 - `epson off` and the equivalent menu action go through the same affirmative confirmation path. `epson disconnect` and normal exit clear the in-memory session secrets. Keep passwords out of command arguments, debug logs, fixtures used on real networks, and release artifacts.
 - There is no generic discovery guarantee for devices that expose only Epson's proprietary discovery interfaces, cannot be routed to, or have PJLink turned off. Keep the manual IP path working and establish actual model support before adding an Epson-specific protocol.
 
@@ -138,8 +138,8 @@ The owner previously reported that an active, physically nearby Epson did not sh
 ### How the update check works
 
 1. `Update.ps1` targets `https://github.com/v3lvics/moss-zero.git` and `refs/heads/main`.
-2. On interactive startup, it creates a uniquely named bare Git directory under `.moss-updates/` and fetches the main ref with one commit of history. Startup suppresses credential prompts and caps the fetch wait. `update` does the on-demand check, and `update signin` explicitly permits Git Credential Manager to open sign-in.
-3. The updater verifies that `FETCH_HEAD` resolves to a commit and validates its three-part `VERSION`. Equal or lower versions are skipped. A newer version displays the first `##` changelog section and asks for affirmative consent.
+2. On request, it creates a uniquely named bare Git directory under `.moss-updates/` and fetches the main ref with one commit of history. A normal check suppresses credential prompts and caps the fetch wait. `update` checks the newest version. `update <version>` searches for a specific newer release in the last 50 commits of main’s first-parent history. `update signin` explicitly permits Git Credential Manager to open sign-in.
+3. The updater verifies that `FETCH_HEAD` resolves to a commit and validates its three-part `VERSION`. Equal or lower versions are skipped. A newer version displays `UPDATE AVAILABLE` and the version change. Installation requires an explicit yes in an interactive console.
 4. After consent, Git archives the fetched commit. The installer extracts allowed application files only, checks that required files and the expected version are present, and parses the PowerShell scripts. The staging and active version directories are on the same local installation path.
 5. The installer holds a local lock, stages under `.moss-updates/versions/<commit-sha>/`, then atomically writes or replaces `.moss-updates/active`. It rechecks the active version under the lock to avoid letting an older concurrent update overwrite a newer active one. It cleans its transient check directory.
 6. Restart loads the staged payload from the active commit path. The original CMD entry point stays in place. The normal PATH commands and their invoking directory do not change when a release activates.

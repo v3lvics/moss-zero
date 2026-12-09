@@ -1,5 +1,11 @@
 # Moss Zero changelog
 
+## 0.4.0 - 2026-12-09
+
+- Add Epson Web API remote control without requiring PJLink, and improve Epson connectivity diagnostics and adapter selection.
+- Join and restore Windows-saved Wi-Fi profiles with confirmation.
+- Check for updates only when requested. Show a short version prompt, offer the newest release by default, and let users request an intermediate version.
+
 ## 0.3.0 - 2026-12-09
 
 - Combine existing discovery providers and merge LAN and PJLink observations by IP.

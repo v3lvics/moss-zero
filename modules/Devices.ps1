@@ -35,7 +35,9 @@ function Save-MossDiscovery($rows) {
 
 function Get-MossDeviceState($device) {
     if ($script:projector -and $device.Address -eq $script:projector.IP.ToString()) {
-        $auth = if ($script:projector.Authenticated) { 'authenticated' } else { 'no PJLink password required' }
+        $auth = if ($script:projector.Authenticated) { 'authenticated' }
+            elseif ($script:projector.WebOnly) { 'no Web API password requested' }
+            else { 'no PJLink password required' }
         $state = "Connected session ($auth)"
         if (@(Get-EpsonControls $script:projector).Count) { $state += ', controllable' }
         return $state
@@ -93,7 +95,7 @@ function Connect-MossDevice($argument) {
         $script:mossSelectedDevice = if ($script:mossDevices.Contains($key)) { $key }
         return
     }
-    if ($argument) { throw 'Usage: connect [epson <ip> [http|https[:port]]]' }
+    if ($argument) { throw 'Usage: connect [epson <ip> [[web] http|https[:port]]]' }
     if (-not $script:mossSelectedDevice) { throw 'Select a PJLink result or use connect epson <ip>.' }
     $device = $script:mossDevices[$script:mossSelectedDevice]
     if (-not $device.Epson) { throw 'This result has no confirmed control protocol. For an Epson, use connect epson <ip>.' }

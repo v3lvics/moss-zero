@@ -111,7 +111,7 @@ class PJLinkTest(unittest.TestCase):
         self.assertNotIn("%1POWR=", result.stdout)
         return result.stdout
 
-    def test_console_connect_and_decline_power_off(self):
+    def test_console_diagnose_connect_and_decline_power_off(self):
         requests = []
         replies = {
             b"%1INF1 ?": b"EPSON", b"%1INF2 ?": b"Loopback", b"%1NAME ?": b"Fixture",
@@ -127,7 +127,7 @@ class PJLinkTest(unittest.TestCase):
 
             def serve():
                 try:
-                    for batch_size in (4, 3, 1):
+                    for batch_size in (0, 3, 4, 3, 1):
                         with listener.accept()[0] as connection:
                             connection.settimeout(4)
                             connection.sendall(b"PJLINK 0\r")
@@ -155,7 +155,7 @@ class PJLinkTest(unittest.TestCase):
             try:
                 result = subprocess.run(
                     [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", bootstrap],
-                    cwd=ROOT, env=env, input="connect epson 127.0.0.1\nepson off\nn\ndisconnect\nexit\n",
+                    cwd=ROOT, env=env, input="epson diagnose 127.0.0.1\nconnect epson 127.0.0.1\nepson off\nn\ndisconnect\nexit\n",
                     text=True, capture_output=True, timeout=8, check=True,
                 )
             finally:
@@ -163,12 +163,15 @@ class PJLinkTest(unittest.TestCase):
             self.assertFalse(worker.is_alive(), "Loopback server did not finish")
             if errors:
                 raise AssertionError(result.stdout + result.stderr) from errors[0]
+        self.assertIn("TCP 4352 is reachable.", result.stdout)
+        self.assertIn("PJLink did not request a password.", result.stdout)
+        self.assertIn("Manufacturer: EPSON", result.stdout)
         self.assertIn("Epson Loopback", result.stdout)
         self.assertIn("PJLink class: 2", result.stdout)
         self.assertIn("Available controls: on, off, mute, unmute, input", result.stdout)
         self.assertIn("Power off cancelled.", result.stdout)
         self.assertIn("Projector selection cleared.", result.stdout)
-        self.assertEqual(len(requests), len(replies))
+        self.assertEqual(len(requests), len(replies) + 3)
 
     def test_open_projector(self):
         output = self.exchange()

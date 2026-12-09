@@ -2,9 +2,10 @@ function Write-MossProtocolEvent([string]$protocol, [string]$activity) {
     if ($script:mossProtocolMonitor) { Write-Result "[$protocol] $activity" }
 }
 
-function Open-MossTcp([IPAddress]$address, [int]$port, [string]$protocol) {
+function Open-MossTcp([IPAddress]$address, [int]$port, [string]$protocol, [IPAddress]$localAddress) {
     $tcp = [Net.Sockets.TcpClient]::new($address.AddressFamily)
     try {
+        if ($localAddress) { $tcp.Client.Bind([Net.IPEndPoint]::new($localAddress, 0)) }
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $pending = $tcp.ConnectAsync($address, $port)
         while (-not $pending.IsCompleted) {

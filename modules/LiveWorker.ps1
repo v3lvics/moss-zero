@@ -140,7 +140,7 @@ function Read-PjCandidate($results, $address, $mac, $client) {
         $model = 'PJLink password required; Epson model unverified'
         if ($greeting -eq 'PJLINK 0') {
             $client.Dispose()
-            $session = @{ IP = $address; Password = $null }
+            $session = @{ IP = $address; Password = $null; LocalAddress = $subnet.LocalAddress }
             $identity = Invoke-PjLink $session '%1INF1 ?', '%1INF2 ?' -Optional
             if ($identity['%1INF1'] -notmatch '\bEPSON\b') { return }
             $model = "Epson $($identity['%1INF2'])"
@@ -152,7 +152,7 @@ function Read-PjCandidate($results, $address, $mac, $client) {
         Publish-LiveItems $results.Values
     }
     catch {
-        if ($mac) {
+        if ($mac -and -not $results.Contains($address.ToString())) {
             $ip = $address.ToString()
             $model = 'PJLink broadcast responder; Epson model unverified'
             $device = [pscustomobject]@{ IP = $ip; MAC = $mac; Model = $model }
@@ -174,12 +174,14 @@ function Receive-LiveProjectors($udp, $results) {
         if ($number -lt $subnet.First -or $number -gt $subnet.Last) { continue }
         $client = [Net.Sockets.TcpClient]::new()
         try {
+            $client.Client.Bind([Net.IPEndPoint]::new($subnet.LocalAddress, 0))
             $connection = $client.ConnectAsync($peer.Address, 4352)
             if (-not $connection.Wait(600)) { throw 'PJLink unavailable.' }
             Read-PjCandidate $results $peer.Address $mac $client
         }
         catch {
             $ip = $peer.Address.ToString()
+            if ($results.Contains($ip)) { continue }
             $model = 'PJLink broadcast responder; Epson model unverified'
             $device = [pscustomobject]@{ IP = $ip; MAC = $mac; Model = $model }
             $results[$ip] = [pscustomobject]@{ Key = "epson:$ip"; Label = "$ip  $model"; Device = $device; Detail = @($model, "MAC: $mac") }
@@ -215,7 +217,10 @@ function Read-LiveProjectors {
                     $ip = ConvertFrom-IPv4Number $n
                     if ($ip.Equals($subnet.LocalAddress) -or $results.Contains($ip.ToString())) { continue }
                     $client = [Net.Sockets.TcpClient]::new()
-                    try { [pscustomobject]@{ IP = $ip; Client = $client; Task = $client.ConnectAsync($ip, 4352) } }
+                    try {
+                        $client.Client.Bind([Net.IPEndPoint]::new($subnet.LocalAddress, 0))
+                        [pscustomobject]@{ IP = $ip; Client = $client; Task = $client.ConnectAsync($ip, 4352) }
+                    }
                     catch { $client.Dispose() }
                 })
                 try {

@@ -87,7 +87,8 @@ function Install-MossUpdate($git, $scratch, $commit, [version]$version) {
 
             foreach ($required in 'MossZero.cmd','VERSION','CHANGELOG.md','modules/Update.ps1','modules/Network.ps1',
                 'modules/Bluetooth.ps1','modules/BluetoothWatch.cs','modules/Hardware.ps1','modules/Epson.ps1',
-                'modules/Live.ps1','modules/LiveWorker.ps1','modules/Transport.ps1','modules/Devices.ps1','modules/Security.ps1') {
+                'modules/Live.ps1','modules/LiveWorker.ps1','modules/Transport.ps1','modules/Devices.ps1','modules/Security.ps1',
+                'modules/EpsonWifi.cs','modules/EpsonWireless.ps1','modules/EpsonDiagnose.ps1') {
                 if (-not [IO.File]::Exists((Join-Path $staged $required))) { throw "Incomplete release: $required is missing." }
             }
             if ((Read-MossReleaseVersion ([IO.File]::ReadAllText((Join-Path $staged 'VERSION')))) -ne $version) {
@@ -112,7 +113,10 @@ function Install-MossUpdate($git, $scratch, $commit, [version]$version) {
     finally { $lock.Dispose() }
 }
 
-function Invoke-MossUpdate([switch]$Startup, [switch]$SignIn) {
+function Invoke-MossUpdate([switch]$SignIn, [version]$TargetVersion) {
+    if ($TargetVersion -and $TargetVersion -le $script:mossVersion) {
+        throw 'Choose a version newer than the running version.'
+    }
     $git = (Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (-not $git) { Write-Result 'Git for Windows is needed for update checks.'; return }
     $scratch = Join-Path $script:mossUpdateHome ('check-' + [guid]::NewGuid().ToString('N'))
@@ -121,21 +125,36 @@ function Invoke-MossUpdate([switch]$Startup, [switch]$SignIn) {
         $null = Invoke-MossUpdateGit $git $scratch 'init --bare --template= .' 3000
         $timeout = if ($SignIn) { 120000 } else { 4500 }
         if ($SignIn) { Write-Result 'Use the Git Credential Manager sign-in window if it opens.' }
-        $null = Invoke-MossUpdateGit $git $scratch "fetch --quiet --depth=1 --no-tags $script:mossRepository refs/heads/$script:mossChannel" $timeout -SignIn:$SignIn
+        $depth = if ($TargetVersion) { 50 } else { 1 }
+        $null = Invoke-MossUpdateGit $git $scratch "fetch --quiet --depth=$depth --no-tags $script:mossRepository refs/heads/$script:mossChannel" $timeout -SignIn:$SignIn
         $commit = (Invoke-MossUpdateGit $git $scratch 'rev-parse --verify FETCH_HEAD^{commit}' 3000).Trim()
         if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'GitHub returned an invalid release commit.' }
         $version = Read-MossReleaseVersion (Invoke-MossUpdateGit $git $scratch "show ${commit}:VERSION" 3000)
+        if ($TargetVersion -and $TargetVersion -ne $version) {
+            $chosen = $null
+            if ($TargetVersion -lt $version) {
+                $history = Invoke-MossUpdateGit $git $scratch "log --first-parent --format=%H $commit -- VERSION" 3000
+                foreach ($candidate in ($history.Trim() -split '\r?\n')) {
+                    if ($candidate -notmatch '^[0-9a-f]{40}$') { continue }
+                    $candidateVersion = Invoke-MossUpdateGit $git $scratch "show ${candidate}:VERSION" 3000
+                    if ($candidateVersion.Trim() -eq $TargetVersion.ToString()) {
+                        $chosen = $candidate
+                        break
+                    }
+                }
+            }
+            if (-not $chosen) { throw "Version $TargetVersion was not found in the last $depth commits on $script:mossChannel." }
+            $commit = $chosen
+            $version = $TargetVersion
+        }
         if ($version -le $script:mossVersion) {
-            if (-not $Startup -or $SignIn) { Write-Result "Moss Zero v$script:mossVersion is up to date." }
-            else { Write-Host "  GitHub ${script:mossChannel}: up to date" -ForegroundColor DarkGreen }
+            Write-Result "Moss Zero v$script:mossVersion is up to date."
             return
         }
-        Write-Host "  Update available: v$script:mossVersion -> v$version" -ForegroundColor Cyan
-        $notes = Invoke-MossUpdateGit $git $scratch "show ${commit}:CHANGELOG.md" 3000
-        $section = [regex]::Match($notes, '(?ms)^##\s+[^\r\n]+.*?(?=^##\s|\z)')
-        if ($section.Success) { Write-Result $section.Value.Trim() }
+        Write-Host '  UPDATE AVAILABLE' -ForegroundColor Cyan
+        Write-Host "  v$script:mossVersion > v$version" -ForegroundColor Cyan
         if (-not (Test-InteractiveMoss)) { Write-Result 'Run update in an interactive CMD window to install.'; return }
-        if (Confirm-Moss "Install v$version from GitHub ($($commit.Substring(0, 8)))?") {
+        if (Confirm-Moss 'Install update?') {
             Install-MossUpdate $git $scratch $commit $version
         }
         else { Write-Result 'Update skipped.' }
@@ -163,9 +182,15 @@ $commands['changelog'] = @{ Usage = 'changelog'; Description = 'Read the release
         else { Write-Result $line }
     }
 } }
-$commands['update'] = @{ Usage = 'update [signin]'; Description = 'Check GitHub now or sign in for the private repository'; Run = {
+$commands['update'] = @{ Usage = 'update [version|signin]'; Description = 'Check the latest release, choose a newer version, or sign in'; Run = {
     param($option)
     if (-not $option) { Invoke-MossUpdate }
-    elseif ($option -eq 'signin' -and (Test-InteractiveMoss)) { Invoke-MossUpdate -SignIn }
-    else { throw 'Usage: update [signin]. Sign-in requires interactive CMD.' }
+    elseif ($option -eq 'signin') {
+        if (-not (Test-InteractiveMoss)) { throw 'Sign-in requires interactive CMD.' }
+        Invoke-MossUpdate -SignIn
+    }
+    elseif ($option -match '^v?([0-9]+\.[0-9]+\.[0-9]+)$') {
+        Invoke-MossUpdate -TargetVersion (Read-MossReleaseVersion $Matches[1])
+    }
+    else { throw 'Usage: update [version|signin].' }
 } }
