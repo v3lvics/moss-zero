@@ -1,14 +1,14 @@
 # Moss Zero engineering handoff
 
-This document is the entry point for a maintainer or an AI agent starting without chat history. Check the current branches and source before applying anything here. The runtime snapshot described below is **v0.2.0**, shipped from commit **`5574f95d37d190a6e18c52e1db2b44fa0db1600e`**. Documentation on `main` can move independently of the shipped build.
+This document is the entry point for a maintainer or an AI agent starting without chat history. Check the current branches and source before applying anything here. The current update channel is `main` as of v0.2.1. The verification record below includes historical checks from v0.2.0.
 
 ## 1. Start here
 
-1. Open [v3lvics/moss-zero](https://github.com/v3lvics/moss-zero) and inspect `main` for source and `stable` for the installed update channel.
+1. Open [v3lvics/moss-zero](https://github.com/v3lvics/moss-zero) and inspect `main` for source and updates.
 2. Read [README.md](README.md), [VERSION](VERSION), [CHANGELOG.md](CHANGELOG.md), [MossZero.cmd](MossZero.cmd), and the module affected by the new request.
 3. Check what the user actually asked for in the new chat. The items under **Open work** are context for future requests.
-4. Work in the GitHub repository. The owner explicitly moved future work to GitHub. The previously installed Windows copy is a consumer of `stable`. Treat it as a separate environment for verification when the owner asks for a real-machine check.
-5. Keep changes to `main` during development. Advance `stable` as a separate, deliberate release step. An executable change promoted there becomes available to installations on their next startup check.
+4. Work in the GitHub repository. The owner explicitly moved future work to GitHub. Refresh existing v0.2.0 and earlier installations manually with a fresh copy from `main` to migrate to the new update channel.
+5. Use feature branches for work in progress. A version bump published to `main` makes the update available to installations using that channel.
 
 ### Project intent and owner preferences
 
@@ -137,14 +137,14 @@ The owner previously reported that an active, physically nearby Epson did not sh
 
 ### How the update check works
 
-1. `Update.ps1` targets `https://github.com/v3lvics/moss-zero.git` and `refs/heads/stable`. `main` holds project work. An installation does not fetch arbitrary changes from `main` for updates.
-2. On interactive startup, it creates a uniquely named bare Git directory under `.moss-updates/` and fetches the configured stable ref with one commit of history. Startup suppresses credential prompts and caps the fetch wait. `update` does the on-demand check, and `update signin` explicitly permits Git Credential Manager to open sign-in.
+1. `Update.ps1` targets `https://github.com/v3lvics/moss-zero.git` and `refs/heads/main`.
+2. On interactive startup, it creates a uniquely named bare Git directory under `.moss-updates/` and fetches the main ref with one commit of history. Startup suppresses credential prompts and caps the fetch wait. `update` does the on-demand check, and `update signin` explicitly permits Git Credential Manager to open sign-in.
 3. The updater verifies that `FETCH_HEAD` resolves to a commit and validates its three-part `VERSION`. Equal or lower versions are skipped. A newer version displays the first `##` changelog section and asks for affirmative consent.
 4. After consent, Git archives the fetched commit. The installer extracts allowed application files only, checks that required files and the expected version are present, and parses the PowerShell scripts. The staging and active version directories are on the same local installation path.
 5. The installer holds a local lock, stages under `.moss-updates/versions/<commit-sha>/`, then atomically writes or replaces `.moss-updates/active`. It rechecks the active version under the lock to avoid letting an older concurrent update overwrite a newer active one. It cleans its transient check directory.
 6. Restart loads the staged payload from the active commit path. The original CMD entry point stays in place. The normal PATH commands and their invoking directory do not change when a release activates.
 
-The update trust model is Git over HTTPS to the configured repository and a fetch pinned to the returned commit. Consent is required before activation. A signed-release requirement is not currently implemented. Control who can publish to `stable`. Preserve the bootstrap's loader contract across releases since an installed launcher stays in place while it loads the new version's payload.
+The update trust model is Git over HTTPS to the configured repository and a fetch pinned to the returned commit. Consent is required before activation. A signed-release requirement is not currently implemented. Control who can publish to `main`. Preserve the bootstrap's loader contract across releases since an installed launcher stays in place while it loads the new version's payload.
 
 If the repository becomes public, fetching the published branch should generally work without credentials. If it is private or access is restricted, a user needs authorized Git access. Git Credential Manager owns any stored credentials. Moss Zero does not need a token file. [GitHub credential caching on Windows](https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git?platform=windows)
 
@@ -153,11 +153,11 @@ If the repository becomes public, fetching the published branch should generally
 1. Make source changes on `main` or a feature branch intended for `main`. Run the relevant tests.
 2. Increase `VERSION` for a runtime release. Add its `## <version> - <date>` section above previous entries in `CHANGELOG.md`. Describe user-visible behavior and any setup changes.
 3. Confirm the whole release is present. If adding a dependency that is required for launch, check `Install-MossUpdate`'s archive allowlist and required-files list against both the previous installer and the new runtime. Check that the bootstrap can load the new payload.
-4. Verify the candidate commit and its source on GitHub. Compare the current `stable` head before advancing it. Move `stable` forward to the tested runtime commit. Avoid overwriting changes that were pushed during the release process.
-5. Read `VERSION` and `CHANGELOG.md` from `stable` again and confirm that the commit is retrievable. Where Windows testing is available, check from an older isolated install. Test **N** or Enter first, then **Y**, then restart and run `version`.
+4. Publish the tested release commit to `main` and verify the resulting GitHub ref.
+5. Read `VERSION` and `CHANGELOG.md` from `main` again and confirm that the commit is retrievable. Where Windows testing is available, check from an older isolated install that already uses `main`. Test **N** or Enter first, then **Y**, then restart and run `version`.
 6. Keep unrelated docs-only edits on `main` without a runtime version bump. That avoids offering installations an update for a handoff or README edit.
 
-If a newly activated version fails to start, diagnose that version before changing the release branch. The base checkout remains on disk alongside staged releases. There is no rollback command in v0.2.0. In an isolated test installation, moving the local `.moss-updates/active` pointer file aside with Moss Zero closed lets the original launcher use the adjacent payload again. Preserve the pointer and staged directories until diagnosis is complete. A user who already installed a faulty version will not downgrade automatically if `stable` is simply pointed to an older version.
+If a newly activated version fails to start, diagnose that version before changing the release branch. The base checkout remains on disk alongside staged releases. There is no rollback command in v0.2.0. In an isolated test installation, moving the local `.moss-updates/active` pointer file aside with Moss Zero closed lets the original launcher use the adjacent payload again. Preserve the pointer and staged directories until diagnosis is complete. A user who already installed a faulty version will not downgrade automatically if the update branch points to an older version.
 
 ## 8. Verification record and next-test checklist
 
@@ -182,7 +182,7 @@ This record distinguishes tests performed during development from coverage a fut
 - Run the redirected smoke check and confirm the CMD return marker. For changes to menus, also run with a real interactive Windows console or Windows PTY.
 - For changes to discovery, test both a positive result and clean cancellation. Use loopback or an isolated authorized network as appropriate. Record the Windows APIs and hardware actually available.
 - For changes to Epson, a CR-framing loopback fixture can isolate the protocol logic. Write or read frames by byte or with an explicit bounded CR reader. A reader that waits for an optional LF after CR can deadlock against a correct peer.
-- For changes to the updater, test against a separate local Git fixture or isolated install directory before testing the actual stable branch. Keep any fixture version bumps out of the application repository.
+- For changes to the updater, test against a separate local Git fixture or isolated install directory before testing the actual update branch. Keep any fixture version bumps out of the application repository.
 - Report unsupported hardware, sandbox-restricted system services, and fixture-only validation precisely. A successful loopback exchange does not establish that the physical Epson works.
 
 ## 9. Open work and maintenance notes
@@ -206,4 +206,4 @@ Update the relevant section of this file if you change behavior that a later mai
 
 A useful prompt for a fresh chat is:
 
-> Continue Moss Zero in the v3lvics/moss-zero GitHub repository. Read HANDOFF.md, then check the current main and stable refs. Work in GitHub and preserve the Windows CMD launch commands, live scans, consent-based updates, and projector power-off confirmation. For the new task, inspect the relevant code and report any hardware behavior you could not verify.
+> Continue Moss Zero in the v3lvics/moss-zero GitHub repository. Read HANDOFF.md, then check the current main ref. Work in GitHub and preserve the Windows CMD launch commands, live scans, consent-based updates, and projector power-off confirmation. For the new task, inspect the relevant code and report any hardware behavior you could not verify.

@@ -1,5 +1,5 @@
 $script:mossRepository = 'https://github.com/v3lvics/moss-zero.git'
-$script:mossChannel = 'refs/heads/stable'
+$script:mossChannel = 'main'
 $script:mossHome = [IO.Path]::GetDirectoryName($env:MOSS_BOOTSTRAP)
 $script:mossUpdateHome = Join-Path $script:mossHome '.moss-updates'
 $script:mossVersion = [version]([IO.File]::ReadAllText((Join-Path (Split-Path $moduleFolder -Parent) 'VERSION')).Trim())
@@ -121,13 +121,13 @@ function Invoke-MossUpdate([switch]$Startup, [switch]$SignIn) {
         $null = Invoke-MossUpdateGit $git $scratch 'init --bare --template= .' 3000
         $timeout = if ($SignIn) { 120000 } else { 4500 }
         if ($SignIn) { Write-Result 'Use the Git Credential Manager sign-in window if it opens.' }
-        $null = Invoke-MossUpdateGit $git $scratch "fetch --quiet --depth=1 --no-tags $script:mossRepository $script:mossChannel" $timeout -SignIn:$SignIn
+        $null = Invoke-MossUpdateGit $git $scratch "fetch --quiet --depth=1 --no-tags $script:mossRepository refs/heads/$script:mossChannel" $timeout -SignIn:$SignIn
         $commit = (Invoke-MossUpdateGit $git $scratch 'rev-parse --verify FETCH_HEAD^{commit}' 3000).Trim()
         if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'GitHub returned an invalid release commit.' }
         $version = Read-MossReleaseVersion (Invoke-MossUpdateGit $git $scratch "show ${commit}:VERSION" 3000)
         if ($version -le $script:mossVersion) {
             if (-not $Startup -or $SignIn) { Write-Result "Moss Zero v$script:mossVersion is up to date." }
-            else { Write-Host '  GitHub stable: up to date' -ForegroundColor DarkGreen }
+            else { Write-Host "  GitHub ${script:mossChannel}: up to date" -ForegroundColor DarkGreen }
             return
         }
         Write-Host "  Update available: v$script:mossVersion -> v$version" -ForegroundColor Cyan
@@ -155,7 +155,7 @@ function Invoke-MossUpdate([switch]$Startup, [switch]$SignIn) {
 
 $commands['version'] = @{ Usage = 'version'; Description = 'Show the installed version and GitHub channel'; Run = {
     Write-Result "Moss Zero v$script:mossVersion"
-    Write-Host '  GitHub: v3lvics/moss-zero  |  Channel: stable' -ForegroundColor DarkGreen
+    Write-Host "  GitHub: v3lvics/moss-zero  |  Channel: $script:mossChannel" -ForegroundColor DarkGreen
 } }
 $commands['changelog'] = @{ Usage = 'changelog'; Description = 'Read the release history'; Run = {
     foreach ($line in [IO.File]::ReadLines((Join-Path (Split-Path $moduleFolder -Parent) 'CHANGELOG.md'))) {

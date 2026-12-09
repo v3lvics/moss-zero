@@ -1,5 +1,9 @@
 # Moss Zero changelog
 
+## 0.2.1 - 2026-12-09
+
+- Fetch updates from GitHub main. Refresh v0.2.0 and older installations manually from main once to switch channels.
+
 ## 0.2.0 - 2026-12-09
 
 - Check the GitHub stable channel at interactive startup and ask before installing a newer version.
