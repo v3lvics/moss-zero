@@ -1,5 +1,11 @@
 # Moss Zero changelog
 
+## 0.3.0 - 2026-12-09
+
+- Combine existing discovery providers and merge LAN and PJLink observations by IP.
+- Add device selection, inspection, and unified Epson session commands.
+- Add cancellable PJLink waits, an Epson protocol monitor that omits payloads and credentials, and local SHA-256 file hashing.
+
 ## 0.2.1 - 2026-12-09
 
 - Fetch updates from GitHub main. Refresh v0.2.0 and older installations manually from main once to switch channels.

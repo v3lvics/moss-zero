@@ -1,16 +1,3 @@
-function Read-PjFrame($stream) {
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    $bytes = New-Object 'Collections.Generic.List[byte]'
-    while ($bytes.Count -lt 1024 -and $clock.ElapsedMilliseconds -lt 2200) {
-        $stream.ReadTimeout = [Math]::Max(1, 2200 - [int]$clock.ElapsedMilliseconds)
-        $value = $stream.ReadByte()
-        if ($value -eq 13) { return [Text.Encoding]::UTF8.GetString($bytes.ToArray()) }
-        if ($value -lt 0) { throw 'The projector closed the connection.' }
-        if ($value -eq 10 -and -not $bytes.Count) { continue }
-        $bytes.Add([byte]$value)
-    }
-    throw 'Incomplete PJLink response.'
-}
 function ConvertTo-PjHex([byte[]]$bytes) {
     [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
 }
@@ -50,13 +37,13 @@ function Get-PjAuthPrefix($greeting, [Security.SecureString]$password) {
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
 }
 function Invoke-PjLink($session, [string[]]$requests, [switch]$Optional, [switch]$Prompt) {
-    $tcp = [Net.Sockets.TcpClient]::new($session.IP.AddressFamily)
+    $tcp = $null
     try {
-        $connection = $tcp.ConnectAsync($session.IP, 4352)
-        if (-not $connection.Wait(1800)) { throw 'PJLink connection timed out.' }
-        $tcp.SendTimeout = 2000
+        Write-MossProtocolEvent 'PJLink' 'Opening TCP connection'
+        $tcp = Open-MossTcp $session.IP 4352 'PJLink'
         $stream = $tcp.GetStream()
-        $greeting = Read-PjFrame $stream
+        $greeting = Read-MossCrFrame $tcp 'PJLink'
+        Write-MossProtocolEvent 'PJLink' 'Received greeting'
         if ($greeting -match '^PJLINK [12] ' -and -not $session.Password -and $Prompt) {
             if ([Console]::IsInputRedirected) { throw 'Enter the PJLink password from an interactive CMD window.' }
             $tcp.Dispose()
@@ -67,11 +54,15 @@ function Invoke-PjLink($session, [string[]]$requests, [switch]$Optional, [switch
         $prefix = Get-PjAuthPrefix $greeting $session.Password
         $result = @{}
         foreach ($request in $requests) {
+            if (Test-ScanCancelled) { throw 'PJLink cancelled.' }
             $key = ($request -split ' ', 2)[0]
+            Write-MossProtocolEvent 'PJLink' "Sending $key"
             $data = [Text.Encoding]::ASCII.GetBytes("$prefix$request`r")
-            $stream.Write($data, 0, $data.Length)
+            try { $stream.Write($data, 0, $data.Length) }
+            finally { [Array]::Clear($data, 0, $data.Length) }
             $prefix = ''
-            $reply = Read-PjFrame $stream
+            $reply = Read-MossCrFrame $tcp 'PJLink'
+            Write-MossProtocolEvent 'PJLink' "Received response for $key"
             if ($reply -eq 'PJLINK ERRA') { throw 'PJLink rejected the password.' }
             if (-not $reply.StartsWith("$key=", [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected PJLink response.' }
             $value = $reply.Substring($key.Length + 1)
@@ -81,11 +72,16 @@ function Invoke-PjLink($session, [string[]]$requests, [switch]$Optional, [switch
                 throw "$($reasons[$value]) ($value)."
             }
             if (-not $request.EndsWith(' ?') -and $value -ne 'OK') { throw 'Projector did not acknowledge the setting.' }
+            $session.Authenticated = $greeting -match '^PJLINK [12] '
             $result[$key] = $value
         }
         $result
     }
-    finally { $tcp.Dispose() }
+    catch {
+        Write-MossProtocolEvent 'PJLink' 'Exchange failed'
+        throw
+    }
+    finally { if ($tcp) { $tcp.Dispose() } }
 }
 function Invoke-EpsonWeb($session, $command) {
     $uri = [Uri]($session.WebUri + '?cmd=' + [Uri]::EscapeDataString($command).Replace('%20', '+'))
@@ -100,7 +96,9 @@ function Invoke-EpsonWeb($session, $command) {
         $request.Credentials = $credentials
     }
     try {
+        Write-MossProtocolEvent 'Epson Web API' 'Sending HTTP request'
         $response = $request.GetResponse()
+        Write-MossProtocolEvent 'Epson Web API' "Received HTTP $([int]$response.StatusCode)"
         try {
             if ([int]$response.StatusCode -ne 200) { throw "Epson Web API returned HTTP $([int]$response.StatusCode)." }
             $reader = [IO.StreamReader]::new($response.GetResponseStream())
@@ -123,6 +121,7 @@ function Invoke-EpsonWeb($session, $command) {
         if ($errorResponse) {
             $code = [int]$errorResponse.StatusCode
             $errorResponse.Dispose()
+            Write-MossProtocolEvent 'Epson Web API' "Received HTTP $code"
             if ($code -eq 401) { throw 'Epson Web API authentication required or rejected (HTTP 401).' }
             throw "Epson Web API returned HTTP $code."
         }

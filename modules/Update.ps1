@@ -87,7 +87,7 @@ function Install-MossUpdate($git, $scratch, $commit, [version]$version) {
 
             foreach ($required in 'MossZero.cmd','VERSION','CHANGELOG.md','modules/Update.ps1','modules/Network.ps1',
                 'modules/Bluetooth.ps1','modules/BluetoothWatch.cs','modules/Hardware.ps1','modules/Epson.ps1',
-                'modules/Live.ps1','modules/LiveWorker.ps1') {
+                'modules/Live.ps1','modules/LiveWorker.ps1','modules/Transport.ps1','modules/Devices.ps1','modules/Security.ps1') {
                 if (-not [IO.File]::Exists((Join-Path $staged $required))) { throw "Incomplete release: $required is missing." }
             }
             if ((Read-MossReleaseVersion ([IO.File]::ReadAllText((Join-Path $staged 'VERSION')))) -ne $version) {

@@ -2,7 +2,7 @@ param($source, $subnet, $moduleFolder, $state)
 
 $ErrorActionPreference = 'Stop'
 $commands = [ordered]@{}
-foreach ($file in 'Network.ps1', 'Bluetooth.ps1', 'Epson.ps1') {
+foreach ($file in 'Network.ps1', 'Bluetooth.ps1', 'Transport.ps1', 'Epson.ps1') {
     . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $moduleFolder $file))))
 }
 
@@ -135,7 +135,7 @@ function Read-LiveNetwork {
 
 function Read-PjCandidate($results, $address, $mac, $client) {
     try {
-        $greeting = Read-PjFrame ($client.GetStream())
+        $greeting = Read-MossCrFrame $client 'PJLink'
         if ($greeting -notmatch '^PJLINK (0|1 [0-9a-f]{8}|2 [0-9a-f]{32})$') { return }
         $model = 'PJLink password required; Epson model unverified'
         if ($greeting -eq 'PJLINK 0') {
@@ -146,7 +146,7 @@ function Read-PjCandidate($results, $address, $mac, $client) {
             $model = "Epson $($identity['%1INF2'])"
         }
         $ip = $address.ToString()
-        $device = [pscustomobject]@{ IP = $ip; MAC = $mac; Model = $model }
+        $device = [pscustomobject]@{ IP = $ip; MAC = $mac; Model = $model; Identified = ($greeting -eq 'PJLINK 0') }
         $results[$ip] = [pscustomobject]@{ Key = "epson:$ip"; Label = "$ip  $model"; Device = $device
             Detail = @($model, "IPv4: $ip", "MAC: $mac", 'Use epson connect <ip> to authenticate or control.') }
         Publish-LiveItems $results.Values

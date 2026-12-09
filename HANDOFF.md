@@ -207,3 +207,13 @@ Update the relevant section of this file if you change behavior that a later mai
 A useful prompt for a fresh chat is:
 
 > Continue Moss Zero in the v3lvics/moss-zero GitHub repository. Read HANDOFF.md, then check the current main ref. Work in GitHub and preserve the Windows CMD launch commands, live scans, consent-based updates, and projector power-off confirmation. For the new task, inspect the relevant code and report any hardware behavior you could not verify.
+
+## Incremental device platform
+
+The combined `discover` command reuses the live Windows workers. The saved registry merges PJLink and LAN observations by IPv4 address within one scan and tracks the selected result separately from the active Epson session. An unauthenticated discovery hint does not grant controls. Manual or selected-device connection still runs Epson identification and capability checks. A connected session represents a verified device and retained in-memory credentials. PJLink uses a fresh TCP exchange for each operation. No passwords are saved to disk.
+
+`modules/Transport.ps1` owns the bounded TCP connect and CR-frame read used by PJLink. Authentication, status parsing, and control semantics stay in the Epson adapter. The opt-in monitor receives command names and outcomes, so it never needs access to a raw exchange to redact it. Epson Web API calls retain their existing HTTP timeouts.
+
+Keep Windows PowerShell 5.1 as the bootstrap while narrowing integration boundaries. A future C#/.NET 10 component can start with one native Windows provider behind the discovery interface. Validate Windows deployment, architecture support, cancellation, and updater packaging before introducing a required runtime or moving command dispatch. The existing Bluetooth watcher already provides a small C# boundary. DNS-SD, mDNS, SSDP, additional adapters, native WLAN and IP Helper integration, and packet capture remain future increments.
+
+Run the PJLink loopback tests with `python tests/test_pjlink.py powershell.exe` on Windows or `python3 tests/test_pjlink.py pwsh` on Linux. They bind TCP 4352 on loopback. Windows CMD, live scan input, projector hardware, and the Epson Web API have separate verification requirements.

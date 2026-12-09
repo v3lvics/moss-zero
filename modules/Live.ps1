@@ -1,13 +1,17 @@
-function Select-LiveSubnet($prompt = 'Select an authorized local network') {
+function Select-LiveSubnet($prompt = 'Select an authorized local network', [switch]$AllowMissing) {
     $subnets = @(Get-MossSubnet | Sort-Object @{ Expression = { [bool]$_.Gateway }; Descending = $true }, Adapter)
-    if (-not $subnets.Count) { throw 'No active IPv4 subnet found.' }
+    if (-not $subnets.Count) {
+        if (-not $AllowMissing) { throw 'No active IPv4 subnet found.' }
+        Write-Result 'No active IPv4 subnet found. Scanning local hardware.'
+        return
+    }
     Select-Moss $subnets $prompt {
         param($item)
         "$($item.Adapter)  $($item.LocalAddress)  ($($item.Network) - $($item.Broadcast))"
     }
 }
 
-function Show-LiveDiscovery([string[]]$sources, $subnet) {
+function Show-LiveDiscovery([string[]]$sources, $subnet, [switch]$SaveDevices) {
     $state = [hashtable]::Synchronized(@{ Stop = $false })
     $workers = @()
     $rows = New-Object 'Collections.Specialized.OrderedDictionary'
@@ -96,8 +100,9 @@ function Show-LiveDiscovery([string[]]$sources, $subnet) {
             }
             if (-not $state.Stop) { Start-Sleep -Milliseconds 125 }
         }
+        $items = @($rows.Values)
+        if ($SaveDevices) { Save-MossDiscovery $items }
         foreach ($source in $sources) {
-            $items = @($rows.Values)
             if ($source -eq 'Bluetooth') { $script:btDevices = @($items | Where-Object Key -like 'bt:*' | ForEach-Object Device) }
             if ($source -eq 'Epson') { $script:projectors = @($items | Where-Object Key -like 'epson:*' | ForEach-Object Device) }
         }
