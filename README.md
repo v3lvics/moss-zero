@@ -6,6 +6,10 @@ Keep `MossZero.cmd`, `msz.cmd`, and `modules/` together. Run `MossZero.cmd` or `
 
 ## Updates
 
-Interactive launches check the private repository’s `stable` branch. If a newer version is available, Moss Zero shows the changelog and asks before installing. Restart Moss Zero to load an accepted update.
+Interactive launches check the repository’s `stable` branch. If a newer version is available, Moss Zero shows the changelog and asks before installing. Restart Moss Zero to load an accepted update.
 
-Use `version` to see the installed build, `changelog` for release history, and `update` to check manually. Git for Windows is needed for checks. If Git cannot read the private repository, run `update signin` to sign in through Git Credential Manager.
+Use `version` to see the installed build, `changelog` for release history, and `update` to check manually. Git for Windows is needed for checks. If GitHub requires authentication, run `update signin` to sign in through Git Credential Manager.
+
+## Maintainers
+
+Read [HANDOFF.md](HANDOFF.md) for the architecture, command reference, release procedure, troubleshooting, and verification history.
