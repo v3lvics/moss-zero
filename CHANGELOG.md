@@ -1,5 +1,11 @@
 # Moss Zero changelog
 
+## 0.5.0
+
+- Add optional GNU Wget-powered website mirroring with offline link conversion and ZIP or folder output.
+- Add web doctor and an interactive mirror wizard with optional extra asset domains.
+- Preserve partial downloads and prevent overwriting existing destinations.
+
 ## 0.4.0 - 2026-12-09
 
 - Add Epson Web API remote control without requiring PJLink, and improve Epson connectivity diagnostics and adapter selection.
