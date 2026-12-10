@@ -18,6 +18,7 @@ $commands = [ordered]@{
                 'Wireless and network' = 'wifi','bt','net'
                 'Device discovery and control' = 'discover','devices','select','inspect','connect','remote','disconnect'
                 'Projector' = 'epson','monitor'
+                Web = 'web'
                 Security = 'sec'
                 'Hardware and discovery' = 'hardware','usb','sys','scan'
             }
@@ -223,7 +224,7 @@ function Invoke-Module($module, $line) {
 
 $ErrorActionPreference = 'Stop'
 $moduleFolder = Join-Path ([IO.Path]::GetDirectoryName($env:MOSS_PROGRAM)) 'modules'
-foreach ($file in 'Network.ps1', 'Bluetooth.ps1', 'Hardware.ps1', 'Transport.ps1', 'Epson.ps1', 'EpsonWireless.ps1', 'EpsonDiagnose.ps1', 'Live.ps1', 'Devices.ps1', 'Security.ps1', 'Update.ps1') {
+foreach ($file in 'Network.ps1', 'Bluetooth.ps1', 'Hardware.ps1', 'Transport.ps1', 'Epson.ps1', 'EpsonWireless.ps1', 'EpsonDiagnose.ps1', 'Live.ps1', 'Devices.ps1', 'Security.ps1', 'Web.ps1', 'Update.ps1') {
     . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $moduleFolder $file))))
 }
 
