@@ -16,6 +16,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Install crawler on test runner
+        shell: powershell
+        run: |
+          choco install wget -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & wget.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Parse PowerShell and check first-use setup
         shell: powershell
         run: |
@@ -24,13 +31,6 @@ jobs:
             $null = [ScriptBlock]::Create([IO.File]::ReadAllText($_.FullName))
           }
           & .\tests\test_web_setup.ps1
-      - name: Install crawler on test runner
-        shell: powershell
-        run: |
-          choco install wget -y --no-progress
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & wget.exe --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test real CMD launcher and local HTTP mirror
         shell: powershell
         run: python -m unittest discover -s tests -p test_web_mirror.py -v
