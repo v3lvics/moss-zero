@@ -1,5 +1,10 @@
 # Moss Zero changelog
 
+## 0.5.1 - 2026-12-10
+
+- Fix first-use Wget discovery after WinGet reports a successful installation. Search actual portable package directories, installed-package registry entries and newly persisted PATH entries.
+- Retry discovery briefly and report rejected executable probes. Add a Windows regression test for a portable install without a command alias.
+
 ## 0.5.0
 
 - Add optional GNU Wget-powered website mirroring with offline link conversion and ZIP or folder output.
