@@ -17,7 +17,15 @@ Assert-Moss ($argsList -notcontains '--span-hosts') 'Unexpected cross-host crawl
 # Reproduce an installed portable package without a WinGet alias or current PATH entry.
 # The workflow provides a real wget.exe, copied to an isolated fake WinGet package root.
 $realWget = Get-Command wget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($realWget) {
+$realWgetPath = if ($realWget) { $realWget.Source }
+if ($env:ChocolateyInstall) {
+    $chocoPackage = Join-Path $env:ChocolateyInstall 'lib\wget'
+    if (Test-Path -LiteralPath $chocoPackage) {
+        $packageExe = Get-ChildItem -LiteralPath $chocoPackage -Filter wget.exe -File -Recurse | Select-Object -First 1
+        if ($packageExe) { $realWgetPath = $packageExe.FullName }
+    }
+}
+if ($realWgetPath) {
     $oldLocal = $env:LOCALAPPDATA
     $oldPath = $env:Path
     $fixture = Join-Path ([IO.Path]::GetTempPath()) ('moss-wget-' + [Guid]::NewGuid().ToString('N'))
@@ -25,7 +33,7 @@ if ($realWget) {
         $package = Join-Path $fixture 'Microsoft\WinGet\Packages\JernejSimoncic.Wget_Microsoft.Winget.Source_8wekyb3d8bbwe'
         $null = [IO.Directory]::CreateDirectory($package)
         $expected = Join-Path $package 'wget.exe'
-        Copy-Item -LiteralPath $realWget.Source -Destination $expected
+        Copy-Item -LiteralPath $realWgetPath -Destination $expected
         $env:LOCALAPPDATA = $fixture
         $env:Path = ''
         Assert-Moss (@(Get-MossWebCandidates) -contains $expected) 'Missing direct portable package candidate'
