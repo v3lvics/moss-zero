@@ -40,7 +40,7 @@ Use `sec hash <file>` to calculate a local file’s SHA-256 digest. Paths with s
 
 ## Website mirroring
 
-GNU Wget 1.x is automatically installed on first confirmed mirror if missing, using Windows Package Manager (WinGet) in user scope. Moss Zero checks the WinGet executable links directly, so restarting CMD is normally unnecessary. `web doctor` checks availability without installing anything. Windows App Installer and an internet connection are required for automatic setup; if setup fails, Moss Zero reports the error and lets you retry. Run `web mirror` for the interactive wizard (URL, destination, optional extra asset domains), or use:
+GNU Wget 1.x is automatically installed on first confirmed mirror if missing, using Windows Package Manager (WinGet) in user scope. Moss Zero checks the installed portable package, registry and freshly persisted PATH as well as WinGet links directly, so restarting CMD is normally unnecessary. `web doctor` checks availability without installing anything. Windows App Installer and an internet connection are required for automatic setup; if setup fails, Moss Zero reports the error and lets you retry. Run `web mirror` for the interactive wizard (URL, destination, optional extra asset domains), or use:
 
 ```text
 web mirror example.com "C:\Downloads\example.zip"
