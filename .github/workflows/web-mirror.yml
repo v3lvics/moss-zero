@@ -1,0 +1,36 @@
+name: Windows website mirror checks
+on:
+  pull_request:
+    paths:
+      - 'modules/Web.ps1'
+      - 'MossZero.cmd'
+      - 'modules/Update.ps1'
+      - 'tests/test_web*'
+      - '.github/workflows/web-mirror.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-mirror:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell and check first-use setup
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem modules -Filter *.ps1 | ForEach-Object {
+            $null = [ScriptBlock]::Create([IO.File]::ReadAllText($_.FullName))
+          }
+          & .\tests\test_web_setup.ps1
+      - name: Install crawler on test runner
+        shell: powershell
+        run: |
+          choco install wget -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & wget.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test real CMD launcher and local HTTP mirror
+        shell: powershell
+        run: python -m unittest discover -s tests -p test_web_mirror.py -v
