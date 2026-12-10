@@ -37,3 +37,17 @@ If PJLink is disabled and the model documents the Epson Web API, use `epson conn
 Both Wi-Fi changes require confirmation. iProjection, Basic Control and ESC/VP.net are model-specific and currently have no separate Moss Zero adapter.
 
 Use `sec hash <file>` to calculate a local file’s SHA-256 digest. Paths with spaces can be quoted.
+
+## Website mirroring
+
+GNU Wget 1.x is automatically installed on first confirmed mirror if missing, using Windows Package Manager (WinGet) in user scope. Moss Zero checks the WinGet executable links directly, so restarting CMD is normally unnecessary. `web doctor` checks availability without installing anything. Windows App Installer and an internet connection are required for automatic setup; if setup fails, Moss Zero reports the error and lets you retry. Run `web mirror` for the interactive wizard (URL, destination, optional extra asset domains), or use:
+
+```text
+web mirror example.com "C:\Downloads\example.zip"
+web mirror https://example.com "C:\Downloads\example-offline"
+web mirror example.com "C:\Downloads"
+```
+
+A ZIP filename creates a ZIP; a new folder name creates a folder; an existing directory receives a new website-<host>.zip file. Existing output is never overwritten. The mirror retains host directories; extract the ZIP and open the downloaded HTML inside the host folder. For sites with CDN assets, use the wizard and enter the additional authorized hostnames as a comma-separated list. This permits recursive retrieval on those domains, not just asset requests. Ordinary redirects may leave the selected scope.
+
+Only mirror sites you are authorized to download. The crawler respects robots rules and TLS verification, uses no imported cookies or credentials, waits one second between requests, and has an approximate 1 GiB retrieval quota (the last file can exceed it). It does not execute JavaScript, discover unlinked routes or reproduce private content, server-side code, forms, databases or live APIs. Links to uncollected pages may still lead online. Ctrl+C can interrupt the crawl; incomplete downloads remain in a uniquely named working folder rather than replacing an existing archive. A successful Wget exit does not prove that every page or dependency was captured.
