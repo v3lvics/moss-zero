@@ -1,23 +1,76 @@
 # GNU Wget is provisioned on demand for web mirror only.
-function Find-MossWebBackend {
-    $candidates = @()
-    $exe = Get-Command wget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($exe) { $candidates += $exe.Source }
+function Get-MossWebCandidates {
+    $roots = @()
     if ($env:LOCALAPPDATA) {
-        $candidates += (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\wget.exe')
+        $base = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet'
+        $roots += (Join-Path $base 'Packages')
+        Join-Path $base 'Links\wget.exe'
+        Join-Path $base 'Links\wget'
     }
-    if ($env:ProgramFiles) {
-        $candidates += (Join-Path $env:ProgramFiles 'WinGet\Links\wget.exe')
+    foreach ($programFiles in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'), $env:ProgramW6432)) {
+        if (-not $programFiles) { continue }
+        $base = Join-Path $programFiles 'WinGet'
+        $roots += (Join-Path $base 'Packages')
+        Join-Path $base 'Links\wget.exe'
+        Join-Path $base 'Links\wget'
     }
-    foreach ($candidate in ($candidates | Select-Object -Unique)) {
-        if (-not [IO.File]::Exists($candidate)) { continue }
+    # WinGet records portable installations in Add/Remove Programs, including custom locations.
+    foreach ($key in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
         try {
-            $version = @(& $candidate '--no-config' '--version' 2>$null)
-            if ($LASTEXITCODE -eq 0 -and $version.Count -and $version[0] -match '^GNU Wget\s+1\.') {
-                return $candidate
+            foreach ($package in (Get-ChildItem -LiteralPath $key -ErrorAction Stop |
+                Where-Object { $_.PSChildName -match '^JernejSimoncic\.Wget(?:_|$)' })) {
+                $location = (Get-ItemProperty -LiteralPath $package.PSPath -ErrorAction Stop).InstallLocation
+                if ($location) {
+                    Join-Path ([Environment]::ExpandEnvironmentVariables($location.Trim('"'))) 'wget.exe'
+                }
             }
         }
-        catch { continue }
+        catch {}
+    }
+    # A portable package contains the real executable even if its alias is not yet usable.
+    foreach ($root in ($roots | Select-Object -Unique)) {
+        if (-not [IO.Directory]::Exists($root)) { continue }
+        foreach ($package in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^JernejSimoncic\.Wget(?:_|$)' })) {
+            Join-Path $package.FullName 'wget.exe'
+        }
+    }
+    foreach ($exe in @(Get-Command wget.exe -CommandType Application -All -ErrorAction SilentlyContinue)) {
+        $exe.Source
+    }
+    # Read the persisted PATH, not just the snapshot inherited at CMD startup.
+    foreach ($scope in @('User','Machine')) {
+        try {
+            $freshPath = [Environment]::GetEnvironmentVariable('Path', $scope)
+            foreach ($entry in ($freshPath -split ';')) {
+                if (-not $entry.Trim()) { continue }
+                $directory = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"'))
+                if ([IO.Path]::IsPathRooted($directory)) {
+                    Join-Path $directory 'wget.exe'
+                }
+            }
+        }
+        catch {}
+    }
+}
+
+function Find-MossWebBackend {
+    $script:webProbeFailures = @()
+    foreach ($candidate in @(Get-MossWebCandidates | Where-Object { $_ } | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf -ErrorAction SilentlyContinue)) { continue }
+        try {
+            $ErrorActionPreference = 'Continue'
+            $version = @(& $candidate '--no-config' '--version' 2>&1)
+            $exitCode = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            if ($exitCode -eq 0 -and @($version | Where-Object { ([string]$_).Trim() -match '^GNU Wget\s+1\.' }).Count) {
+                return $candidate
+            }
+            $script:webProbeFailures += ($candidate + ' (version check exit ' + $exitCode + ')')
+        }
+        catch { $script:webProbeFailures += ($candidate + ' (could not launch)') }
     }
 }
 
@@ -25,7 +78,8 @@ function Get-MossWebBackend([switch]$Install) {
     $backend = Find-MossWebBackend
     if ($backend) { return $backend }
     if (-not $Install) {
-        throw 'GNU Wget is not installed. Run web mirror to set it up automatically.'
+        foreach ($failure in $script:webProbeFailures) { Write-Result ('Rejected Wget: ' + $failure) }
+        throw 'No usable GNU Wget found. Run web mirror to set it up automatically.'
     }
     $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $winget) {
@@ -37,10 +91,15 @@ function Get-MossWebBackend([switch]$Install) {
         ForEach-Object { Write-Result ([string]$_) }
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    # Portable WinGet links are checked directly, even before CMD receives the new PATH.
-    $backend = Find-MossWebBackend
+    # WinGet may have updated PATH or created a portable package while CMD was open.
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        $backend = Find-MossWebBackend
+        if ($backend) { break }
+        if ($attempt -lt 4) { Start-Sleep -Milliseconds 300 }
+    }
     if (-not $backend) {
-        throw ('GNU Wget setup did not produce a usable executable (WinGet exit ' + $code + '). Check the setup output and retry.')
+        foreach ($failure in $script:webProbeFailures) { Write-Result ('Rejected Wget: ' + $failure) }
+        throw ('GNU Wget setup did not produce a usable executable (WinGet exit ' + $code + '). Check the setup output; web doctor can retry discovery.')
     }
     Write-Result 'GNU Wget is ready.'
     $backend
