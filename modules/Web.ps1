@@ -19,7 +19,7 @@ function ConvertTo-MossWebUri([string]$value) {
         $uri.Scheme -notin @('http','https') -or -not $uri.Host -or $uri.UserInfo) {
         throw 'Enter an HTTP or HTTPS website URL without embedded credentials.'
     }
-    $builder = New-Object System.UriBuilder($uri)
+    $builder = New-Object System.UriBuilder -ArgumentList $uri
     $builder.Fragment = ''
     $builder.Uri
 }
@@ -46,7 +46,7 @@ function Get-MossWebArguments([Uri]$uri, [string]$stage, [string[]]$domains) {
         '--execute=robots=on', '--no-netrc', '--no-cookies', '--no-hsts',
         '--wait=1', '--timeout=20', '--tries=2', '--max-redirect=10',
         '--quota=1g', '--limit-rate=2m', '--no-verbose',
-        '--directory-prefix=' + $stage
+        ('--directory-prefix=' + $stage)
     )
     if ($uri.Scheme -eq 'https') { $argsList += '--https-only' }
     if ($domains.Count -gt 1) {
