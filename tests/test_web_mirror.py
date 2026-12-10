@@ -26,9 +26,10 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-@unittest.skipUnless(os.name == "nt" and shutil.which("wget.exe"), "Requires Windows and GNU Wget")
+@unittest.skipUnless(os.name == "nt", "Requires Windows")
 class WebsiteMirrorTests(unittest.TestCase):
     def setUp(self):
+        self.assertTrue(shutil.which("wget.exe") or (Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "WinGet" / "Links" / "wget.exe").is_file(), "Install GNU Wget for integration tests")
         self.temp = tempfile.TemporaryDirectory(prefix="moss mirror ")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -52,6 +53,12 @@ class WebsiteMirrorTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout + result.stderr
+
+    def test_command_registration_and_doctor(self):
+        output = self.run_moss(["help", "web help", "web doctor"])
+        self.assertIn("Website archiving tools", output)
+        self.assertIn("web mirror", output)
+        self.assertIn("GNU Wget ready:", output)
 
     def test_zip_and_offline_links(self):
         dest = self.root / "test archive.zip"
