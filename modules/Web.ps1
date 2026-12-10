@@ -1,14 +1,49 @@
-# GNU Wget is optional: other Moss Zero commands never require it.
-function Get-MossWebBackend {
+# GNU Wget is provisioned on demand for web mirror only.
+function Find-MossWebBackend {
+    $candidates = @()
     $exe = Get-Command wget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $exe) {
-        throw 'GNU Wget is required for web mirror. Install: winget install --id JernejSimoncic.Wget --exact. Restart CMD afterwards.'
+    if ($exe) { $candidates += $exe.Source }
+    if ($env:LOCALAPPDATA) {
+        $candidates += (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\wget.exe')
     }
-    $version = @(& $exe.Source '--no-config' '--version')
-    if ($LASTEXITCODE -ne 0 -or -not $version -or $version[0] -notmatch '^GNU Wget\s+1\.') {
-        throw 'wget.exe is not a supported GNU Wget 1.x build.'
+    if ($env:ProgramFiles) {
+        $candidates += (Join-Path $env:ProgramFiles 'WinGet\Links\wget.exe')
     }
-    $exe.Source
+    foreach ($candidate in ($candidates | Select-Object -Unique)) {
+        if (-not [IO.File]::Exists($candidate)) { continue }
+        try {
+            $version = @(& $candidate '--no-config' '--version' 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $version.Count -and $version[0] -match '^GNU Wget\s+1\.') {
+                return $candidate
+            }
+        }
+        catch { continue }
+    }
+}
+
+function Get-MossWebBackend([switch]$Install) {
+    $backend = Find-MossWebBackend
+    if ($backend) { return $backend }
+    if (-not $Install) {
+        throw 'GNU Wget is not installed. Run web mirror to set it up automatically.'
+    }
+    $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $winget) {
+        throw 'Automatic setup requires Windows App Installer (WinGet). Install or repair App Installer, then retry web mirror.'
+    }
+    Write-Result 'Setting up GNU Wget with Windows Package Manager (one-time, user scope)...'
+    $ErrorActionPreference = 'Continue'
+    & $winget.Source install --id JernejSimoncic.Wget --exact --source winget --scope user --silent --disable-interactivity --accept-package-agreements --accept-source-agreements 2>&1 |
+        ForEach-Object { Write-Result ([string]$_) }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    # Portable WinGet links are checked directly, even before CMD receives the new PATH.
+    $backend = Find-MossWebBackend
+    if (-not $backend) {
+        throw ('GNU Wget setup did not produce a usable executable (WinGet exit ' + $code + '). Check the setup output and retry.')
+    }
+    Write-Result 'GNU Wget is ready.'
+    $backend
 }
 
 function ConvertTo-MossWebUri([string]$value) {
@@ -96,7 +131,6 @@ function Invoke-MossWebMirror([string]$line) {
     $uri = ConvertTo-MossWebUri $source
     $domains = @(Get-MossWebDomains $uri $additional)
     $output = Resolve-MossWebDestination $uri $destination
-    $backend = Get-MossWebBackend
     $zip = [IO.Path]::GetExtension($output) -ieq '.zip'
     Write-Section 'Website mirror'
     Write-Result ('Source: ' + $uri.AbsoluteUri)
@@ -105,7 +139,9 @@ function Invoke-MossWebMirror([string]$line) {
     Write-Result ('Crawl scope: ' + ($domains -join ', ') + ' (ordinary redirects may leave scope)')
     Write-Result 'Public reachable pages and assets only. Robots rules apply. Dynamic/server features are not cloned.'
     Write-Result 'One-second wait; 1 GiB approximate retrieval quota (the last file may exceed it).'
+    Write-Result 'GNU Wget will be installed automatically if missing.'
     if (-not (Confirm-Moss 'Start authorized website download?')) { return }
+    $backend = Get-MossWebBackend -Install
 
     $parent = [IO.Path]::GetDirectoryName($output)
     $null = [IO.Directory]::CreateDirectory($parent)
@@ -128,7 +164,7 @@ function Invoke-MossWebMirror([string]$line) {
         }
         # Wget may return success when a quota is reached; conservatively flag the threshold.
         $bytes = ($files | Measure-Object -Property Length -Sum).Sum
-        if ($bytes -ge 1GB) { Write-Result 'Retrieval quota may have been reached; this mirror may be incomplete.' }
+        if ($bytes -ge 1GB) { throw 'Retrieval quota may have been reached; partial files retained without publishing a final archive.' }
         if ($zip) {
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [IO.Compression.ZipFile]::CreateFromDirectory($stage, $temporaryZip)
